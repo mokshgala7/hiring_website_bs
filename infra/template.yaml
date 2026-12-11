@@ -1,0 +1,328 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: BeyondSure recruitment assessment
+Parameters:
+  PublicDomain:
+    Type: String
+    Default: ''
+    Description: Optional hostname without scheme. Leave empty or use a temporary hostname on pass 1 of a default CloudFront hostname deployment, then set to CloudFrontDomain on pass 2.
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: Optional validated us-east-1 ACM certificate covering PublicDomain. Leave empty to use CloudFrontDefaultCertificate.
+  DatabaseSecretArn:
+    Type: String
+    Default: arn:aws:secretsmanager:ap-south-1:123456789012:secret:beyondsure/hiring/database-EXAMPLE
+    Description: Existing Secrets Manager secret ARN retained for reference; Lambda uses IAM authentication rather than a stored password.
+  DbHost:
+    Type: String
+    Default: example.cluster-identifier.ap-south-1.rds.amazonaws.com
+    Description: Aurora PostgreSQL writer endpoint
+  DbPort:
+    Type: Number
+    Default: 5432
+    Description: Aurora PostgreSQL port
+  DbName:
+    Type: String
+    Default: postgres
+    Description: Aurora PostgreSQL database name
+  DbUser:
+    Type: String
+    Default: postgres
+    Description: IAM-authenticated Aurora PostgreSQL database user
+  DbClusterResourceId:
+    Type: String
+    Default: cluster-EXAMPLE
+    Description: Aurora cluster DbiResourceId (retrieve with aws rds describe-db-clusters --db-cluster-identifier database-1 --region ap-south-1 --query 'DBClusters[0].DbClusterResourceId')
+  AlertEmail:
+    Type: String
+  MonthlyBudgetUSD:
+    Type: Number
+    Default: 50
+  MaxConcurrency:
+    Type: Number
+    Default: 0
+    Description: Optional reserved Lambda concurrency. Set to 0 to omit ReservedConcurrentExecutions on accounts at the 10-execution starter quota.
+  RetentionDays:
+    Type: Number
+    Default: 180
+Conditions:
+  HasPublicDomain: !Not [!Equals [!Ref PublicDomain, '']]
+  HasCustomCertificate: !And
+    - !Condition HasPublicDomain
+    - !Not [!Equals [!Ref CertificateArn, '']]
+  HasMaxConcurrency: !Not [!Equals [!Ref MaxConcurrency, 0]]
+Resources:
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 1000
+        ThrottlingRateLimit: 500
+        DetailedMetricsEnabled: true
+  Backend:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: ../backend/
+      Handler: app.handler
+      Runtime: python3.12
+      Architectures:
+        - x86_64
+      Timeout: 28
+      MemorySize: 768
+      ReservedConcurrentExecutions: !If [HasMaxConcurrency, !Ref MaxConcurrency, !Ref 'AWS::NoValue']
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: rds-db:connect
+              Resource: !Sub 'arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${DbClusterResourceId}/${DbUser}'
+      Environment:
+        Variables:
+          DATABASE_SECRET_ARN: !Ref DatabaseSecretArn
+          DB_AUTH_MODE: iam
+          DB_HOST: !Ref DbHost
+          DB_PORT: !Sub '${DbPort}'
+          DB_NAME: !Ref DbName
+          DB_USER: !Ref DbUser
+          DB_REGION: !Ref AWS::Region
+          PUBLIC_ORIGIN: !If [HasPublicDomain, !Sub 'https://${PublicDomain}', 'https://pending.invalid']
+          DB_POOL_SIZE: '1'
+          RETENTION_DAYS: !Ref RetentionDays
+          ENVIRONMENT: production
+      Events:
+        Requests:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/{proxy+}
+            Method: ANY
+            PayloadFormatVersion: '2.0'
+        Reconcile:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+  Assets:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+  OriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-assets'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  SpaRouting:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub '${AWS::StackName}-routes'
+      AutoPublish: true
+      FunctionConfig: { Comment: Route candidate links without caching tokens, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          var r = event.request;
+          if (r.uri === '/' || r.uri === '/admin' || r.uri === '/complete' || r.uri === '/assessment' || r.uri.indexOf('/test/') === 0) r.uri = '/index.html';
+          return r;
+        }
+  Headers:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-headers'
+        SecurityHeadersConfig:
+          ContentTypeOptions: {Override: true}
+          FrameOptions: {FrameOption: DENY, Override: true}
+          ReferrerPolicy: {ReferrerPolicy: no-referrer, Override: true}
+          StrictTransportSecurity: {AccessControlMaxAgeSec: 31536000, IncludeSubdomains: true, Override: true}
+          ContentSecurityPolicy: {ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'", Override: true}
+  Delivery:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        HttpVersion: http2and3
+        Aliases: !If [HasCustomCertificate, [!Ref PublicDomain], !Ref 'AWS::NoValue']
+        ViewerCertificate: !If
+          - HasCustomCertificate
+          - AcmCertificateArn: !Ref CertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+        Origins:
+          - Id: static
+            DomainName: !GetAtt Assets.RegionalDomainName
+            OriginAccessControlId: !GetAtt OriginAccess.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+          - Id: api
+            DomainName: !Sub '${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+            CustomOriginConfig: {OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2]}
+        DefaultCacheBehavior:
+          TargetOriginId: static
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          ResponseHeadersPolicyId: !Ref Headers
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt SpaRouting.FunctionARN
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: !Ref Headers
+  AssetsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Assets
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub '${Assets.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Delivery}'
+  Notifications:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Endpoint: !Ref AlertEmail
+          Protocol: email
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub '${AWS::StackName}-monthly'
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref MonthlyBudgetUSD, Unit: USD}
+      NotificationsWithSubscribers:
+        - Notification: {ComparisonOperator: GREATER_THAN, NotificationType: ACTUAL, Threshold: 80, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Backend}'
+      RetentionInDays: 14
+  ApiLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/ApiGateway
+      MetricName: Latency
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 2000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref Api
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref Api
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Backend
+  LambdaThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Backend
+  DatabaseFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '"DatabaseFailure"'
+      MetricTransformations:
+        - MetricNamespace: BeyondSure/Hiring
+          MetricName: DatabaseFailure
+          MetricValue: '1'
+  DatabaseFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: BeyondSure/Hiring
+      MetricName: DatabaseFailure
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+  SubmissionFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '"SubmissionFailure"'
+      MetricTransformations:
+        - MetricNamespace: BeyondSure/Hiring
+          MetricName: SubmissionFailure
+          MetricValue: '1'
+  SubmissionFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: BeyondSure/Hiring
+      MetricName: SubmissionFailure
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+Outputs:
+  Website: {Value: !If [HasPublicDomain, !Sub 'https://${PublicDomain}', 'https://pending.invalid']}
+  CloudFrontDomain: {Value: !GetAtt Delivery.DomainName}
+  AssetBucket: {Value: !Ref Assets}
+

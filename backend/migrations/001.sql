@@ -1,0 +1,17 @@
+create schema if not exists hiring;
+set search_path to hiring;
+create table if not exists assessments(id uuid primary key, title text not null);
+create table if not exists versions(id uuid primary key, assessment uuid references assessments not null, created timestamptz default clock_timestamp(), config jsonb not null);
+create table if not exists questions(id uuid primary key, version uuid references versions not null, kind text check(kind in ('mcq','written')), position int not null, data jsonb not null);
+create index if not exists bank_idx on questions(version,kind);
+create table if not exists invitations(id uuid primary key, version uuid references versions not null, name text not null,email text not null, token text unique not null,created timestamptz default now(), expires timestamptz not null, revoked boolean default false, replaces uuid references invitations on delete set null, reason text);
+create table if not exists attempts(id uuid primary key, invitation uuid unique references invitations on delete cascade not null, session text unique not null, profile jsonb not null, stage text not null check(stage in ('mcq','transition','written','finished','closed','replaced')), started timestamptz not null, deadline timestamptz not null, mcq_end timestamptz,written_start timestamptz,finished timestamptz,score int,qualified boolean,timed_out boolean default false,review text default 'Pending review');
+create index if not exists expiry_idx on attempts(deadline) where stage in ('mcq','transition','written');
+create table if not exists items(attempt uuid references attempts on delete cascade,qid uuid references questions,position int not null,options jsonb not null,answer text default '',marked boolean default false,eliminated jsonb default '[]',revision int default 0,primary key(attempt,qid));
+create table if not exists events(id uuid primary key,attempt uuid references attempts on delete cascade,kind text not null,at timestamptz default clock_timestamp());
+create index if not exists event_idx on events(attempt,kind);
+create table if not exists evaluations(attempt uuid,qid uuid,marks jsonb not null,remarks text not null,primary key(attempt,qid),foreign key(attempt,qid) references items on delete cascade);
+create table if not exists admins(username text primary key,password text not null);
+create table if not exists admin_sessions(token text primary key,username text references admins,expires timestamptz not null);
+create table if not exists audit(id bigint generated always as identity primary key,actor text,action text,target text,at timestamptz default now());
+create table if not exists rate_limits(key text primary key,hits int not null,until timestamptz not null);

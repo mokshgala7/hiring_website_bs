@@ -1,0 +1,172 @@
+[
+  {
+    "kind": "mcq",
+    "title": "Numerical reasoning",
+    "prompt": "A company has a monthly revenue of ₹8,00,000 and monthly expenses of ₹6,20,000. If its revenue increases by 15% while expenses remain unchanged, what is its new monthly profit?",
+    "options": {
+      "A": "₹1,80,000",
+      "B": "₹2,40,000",
+      "C": "₹3,00,000",
+      "D": "₹3,20,000"
+    },
+    "correct": "C",
+    "guidance": "New revenue is ₹9,20,000. Profit equals ₹9,20,000 minus ₹6,20,000, which is ₹3,00,000."
+  },
+  {
+    "kind": "mcq",
+    "title": "Percentage calculation",
+    "prompt": "A recruitment campaign receives 500 applications. Of these, 40% qualify for the second round, and 25% of those candidates are finally selected. How many candidates are selected?",
+    "options": {
+      "A": "40",
+      "B": "50",
+      "C": "75",
+      "D": "100"
+    },
+    "correct": "B",
+    "guidance": "500 × 40% × 25% = 50."
+  },
+  {
+    "kind": "mcq",
+    "title": "Logical reasoning",
+    "prompt": "Identify the next number in the sequence:\n\n3, 8, 15, 24, 35, ?",
+    "options": {
+      "A": "46",
+      "B": "47",
+      "C": "48",
+      "D": "49"
+    },
+    "correct": "C",
+    "guidance": "The successive differences are 5, 7, 9 and 11. The next difference is 13, giving 48."
+  },
+  {
+    "kind": "mcq",
+    "title": "Time and productivity",
+    "prompt": "Four employees complete a task in 12 hours. Assuming identical productivity, how long would six employees take to complete the same task?",
+    "options": {
+      "A": "6 hours",
+      "B": "8 hours",
+      "C": "9 hours",
+      "D": "10 hours"
+    },
+    "correct": "B",
+    "guidance": "Total work is 48 employee-hours. Dividing by six gives eight hours."
+  },
+  {
+    "kind": "mcq",
+    "title": "Analytical reasoning",
+    "prompt": "A company receives the following customer enquiries:\n\n- Monday: 80\n- Tuesday: 120\n- Wednesday: 100\n- Thursday: 160\n- Friday: 140\n\nWhat percentage of the total weekly enquiries was received on Thursday?",
+    "options": {
+      "A": "20%",
+      "B": "25%",
+      "C": "26.67% approximately",
+      "D": "30%"
+    },
+    "correct": "C",
+    "guidance": "Total enquiries equal 600. Therefore, 160 ÷ 600 × 100 = 26.67%."
+  },
+  {
+    "kind": "mcq",
+    "title": "Deductive reasoning",
+    "prompt": "All project managers are employees. Some employees are interns.\n\nWhich conclusion must be true?",
+    "options": {
+      "A": "All interns are project managers.",
+      "B": "Some project managers are interns.",
+      "C": "All project managers are employees.",
+      "D": "No interns are employees."
+    },
+    "correct": "C",
+    "guidance": "The first statement directly establishes that all project managers are employees. The other conclusions cannot be established from the information provided."
+  },
+  {
+    "kind": "mcq",
+    "title": "Professional judgement",
+    "prompt": "You discover a significant error in a report that is scheduled to be sent to a client within 30 minutes. What is the most appropriate response?",
+    "options": {
+      "A": "Ignore the error because the deadline is approaching.",
+      "B": "Inform the responsible manager immediately, explain the error and prioritise correcting it before release.",
+      "C": "Send the report and correct it only if the client notices.",
+      "D": "Delete the report without informing anyone."
+    },
+    "correct": "B",
+    "guidance": "This demonstrates accountability, timely communication and an appropriate approach to managing business risk."
+  },
+  {
+    "kind": "mcq",
+    "title": "Prioritisation",
+    "prompt": "You have four assigned tasks. Which should generally receive immediate priority?",
+    "options": {
+      "A": "A routine internal report due next week.",
+      "B": "Organising old documents with no deadline.",
+      "C": "Resolving a critical customer issue affecting business operations.",
+      "D": "Updating a presentation scheduled for next month."
+    },
+    "correct": "C",
+    "guidance": "A critical customer issue affecting ongoing business operations has the greatest immediate urgency and business impact."
+  },
+  {
+    "kind": "mcq",
+    "title": "Business reasoning",
+    "prompt": "A company reduces the price of a product by 20%. As a result, the number of units sold increases by 25%. Assuming no other changes, what happens to total revenue?",
+    "options": {
+      "A": "Revenue increases by 5%.",
+      "B": "Revenue decreases by 5%.",
+      "C": "Revenue remains unchanged.",
+      "D": "Revenue increases by 10%."
+    },
+    "correct": "C",
+    "guidance": "The revenue multiplier is 0.80 × 1.25 = 1.00. Revenue remains unchanged."
+  },
+  {
+    "kind": "mcq",
+    "title": "Data verification",
+    "prompt": "Two internal reports show different revenue figures for the same month. What should you do before presenting the figures to management?",
+    "options": {
+      "A": "Use the higher figure.",
+      "B": "Calculate the average of both figures.",
+      "C": "Use whichever report was received first.",
+      "D": "Verify the original data sources, identify the discrepancy and reconcile the figures."
+    },
+    "correct": "D",
+    "guidance": "Business decisions should rely on verified and reconciled information rather than unsupported assumptions."
+  },
+  {
+    "kind": "written",
+    "title": "Problem-solving",
+    "prompt": "You are assigned an important task that must be completed by the end of the day. Halfway through, you realise that some essential information is missing and the person responsible for providing it is unavailable.\n\nExplain how you would handle this situation and ensure that the work progresses.",
+    "options": {},
+    "correct": "",
+    "guidance": "The candidate should identify the missing information, explore alternative sources, communicate the issue, prioritise available work and manage the deadline without compromising accuracy."
+  },
+  {
+    "kind": "written",
+    "title": "Analytical thinking",
+    "prompt": "A business receives a large number of customer enquiries, but only a small percentage convert into actual customers.\n\nExplain how you would investigate this problem and suggest practical improvements.",
+    "options": {},
+    "correct": "",
+    "guidance": "The candidate should consider lead quality, customer requirements, pricing, communication, response times, sales processes, conversion data and measurable improvements."
+  },
+  {
+    "kind": "written",
+    "title": "Professional accountability",
+    "prompt": "Imagine that you make a mistake at work that causes inconvenience to a customer or colleague.\n\nHow would you respond, and what steps would you take to prevent the mistake from occurring again?",
+    "options": {},
+    "correct": "",
+    "guidance": "The candidate should demonstrate ownership, transparency, corrective action, professional communication and preventive measures."
+  },
+  {
+    "kind": "written",
+    "title": "Learning ability",
+    "prompt": "You are asked to use a software tool or technology that you have never used before, and you have only two days to complete the assigned task.\n\nDescribe your approach to learning the tool and completing the work.",
+    "options": {},
+    "correct": "",
+    "guidance": "The candidate should demonstrate structured learning, use of reliable resources, practical experimentation, time management, validation and willingness to seek appropriate assistance."
+  },
+  {
+    "kind": "written",
+    "title": "Business judgement",
+    "prompt": "You are given ₹50,000 to improve a company's customer acquisition process.\n\nExplain how you would decide where to spend the money and how you would measure whether the investment was successful.",
+    "options": {},
+    "correct": "",
+    "guidance": "The candidate should demonstrate budgeting, prioritisation, understanding of customer acquisition, measurable objectives, testing and evaluation of return on investment."
+  }
+]

@@ -1,0 +1,215 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: BeyondSure recruitment assessment backend (Lambda, HTTP API, Aurora IAM auth, logs, alarms)
+Parameters:
+  PublicDomain:
+    Type: String
+    Default: ''
+    Description: Optional frontend hostname without scheme (for example, your-app.vercel.app). Leave empty until the frontend origin is assigned.
+  DatabaseSecretArn:
+    Type: String
+    Default: arn:aws:secretsmanager:ap-south-1:123456789012:secret:beyondsure/hiring/database-EXAMPLE
+    Description: Existing Secrets Manager secret ARN retained for reference; Lambda uses IAM authentication rather than a stored password.
+  DbHost:
+    Type: String
+    Default: example.cluster-identifier.ap-south-1.rds.amazonaws.com
+    Description: Aurora PostgreSQL writer endpoint
+  DbPort:
+    Type: Number
+    Default: 5432
+    Description: Aurora PostgreSQL port
+  DbName:
+    Type: String
+    Default: postgres
+    Description: Aurora PostgreSQL database name
+  DbUser:
+    Type: String
+    Default: postgres
+    Description: IAM-authenticated Aurora PostgreSQL database user
+  DbClusterResourceId:
+    Type: String
+    Default: cluster-EXAMPLE
+    Description: Aurora cluster DbiResourceId (from aws rds describe-db-clusters)
+  AlertEmail:
+    Type: String
+    Default: alerts@example.com
+  MaxConcurrency:
+    Type: Number
+    Default: 0
+    Description: Optional reserved Lambda concurrency. Set to 0 to omit ReservedConcurrentExecutions on accounts at the 10-execution starter quota.
+  RetentionDays:
+    Type: Number
+    Default: 180
+Conditions:
+  HasPublicDomain: !Not [!Equals [!Ref PublicDomain, '']]
+  HasMaxConcurrency: !Not [!Equals [!Ref MaxConcurrency, 0]]
+Resources:
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 1000
+        ThrottlingRateLimit: 500
+        DetailedMetricsEnabled: true
+  Backend:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: ../backend/
+      Handler: app.handler
+      Runtime: python3.12
+      Architectures:
+        - x86_64
+      Timeout: 28
+      MemorySize: 768
+      ReservedConcurrentExecutions: !If [HasMaxConcurrency, !Ref MaxConcurrency, !Ref 'AWS::NoValue']
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: rds-db:connect
+              Resource: !Sub 'arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${DbClusterResourceId}/${DbUser}'
+      Environment:
+        Variables:
+          DATABASE_SECRET_ARN: !Ref DatabaseSecretArn
+          DB_AUTH_MODE: iam
+          DB_HOST: !Ref DbHost
+          DB_PORT: !Sub '${DbPort}'
+          DB_NAME: !Ref DbName
+          DB_USER: !Ref DbUser
+          DB_REGION: !Ref AWS::Region
+          PUBLIC_ORIGIN: !If [HasPublicDomain, !Sub 'https://${PublicDomain}', 'https://pending.invalid']
+          DB_POOL_SIZE: '1'
+          RETENTION_DAYS: !Ref RetentionDays
+          ENVIRONMENT: production
+      Events:
+        Requests:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/{proxy+}
+            Method: ANY
+            PayloadFormatVersion: '2.0'
+        Reconcile:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+  Notifications:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Endpoint: !Ref AlertEmail
+          Protocol: email
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Backend}'
+      RetentionInDays: 14
+  ApiLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/ApiGateway
+      MetricName: Latency
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 2000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref Api
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref Api
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Backend
+  LambdaThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Backend
+  DatabaseFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '"DatabaseFailure"'
+      MetricTransformations:
+        - MetricNamespace: BeyondSure/Hiring
+          MetricName: DatabaseFailure
+          MetricValue: '1'
+  DatabaseFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: BeyondSure/Hiring
+      MetricName: DatabaseFailure
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+  SubmissionFailureFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '"SubmissionFailure"'
+      MetricTransformations:
+        - MetricNamespace: BeyondSure/Hiring
+          MetricName: SubmissionFailure
+          MetricValue: '1'
+  SubmissionFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: BeyondSure/Hiring
+      MetricName: SubmissionFailure
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Notifications]
+Outputs:
+  ApiBaseUrl: {Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}'}
+  HealthCheckUrl: {Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}/api/health'}
+  BackendFunction: {Value: !Ref Backend}
+  LogGroupName: {Value: !Ref LogGroup}
