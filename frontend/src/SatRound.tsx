@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useEffect,
   useRef,
   useState,
@@ -10,7 +8,7 @@ import {
 import { Bookmark, ChevronUp, Camera, Maximize, ArrowLeft, CircleHelp, Timer } from "lucide-react";
 import type { Session, Q } from "./api";
 import { DevicePanel, type Devices } from "./Devices";
-const WrittenAnswer = lazy(() => import("./WrittenAnswer").then((module) => ({ default: module.WrittenAnswer })));
+import { WrittenAnswer } from "./WrittenAnswer";
 type Props = {
   s: Session;
   dev: Devices;
@@ -399,16 +397,14 @@ export function SatRound({
                 })}
               </>
             ) : s.config.rich_text ? (
-              <Suspense fallback={<p>Loading answer editor…</p>}>
-                <WrittenAnswer
-                  key={q.id}
-                  question={q}
-                  disabled={disabled}
-                  edit={edit}
-                  minimum={s.config.written_min_words}
-                  maximum={s.config.written_max_words}
-                />
-              </Suspense>
+              <WrittenAnswer
+                key={q.id}
+                question={q}
+                disabled={disabled}
+                edit={edit}
+                minimum={s.config.written_min_words}
+                maximum={s.config.written_max_words}
+              />
             ) : (
               <label>
                 Your response

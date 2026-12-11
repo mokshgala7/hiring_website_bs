@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, download } from "./api";
+import { FormattedResponse } from "./WrittenAnswer";
 type Row = Record<string, any>;
 type Criterion = { label: string; maximum: number };
-const FormattedResponse = lazy(() => import("./WrittenAnswer").then((module) => ({ default: module.FormattedResponse })));
 const historicalRubric: Criterion[] = [
   { label: "Understanding", maximum: 2 },
   { label: "Reasoning", maximum: 3 },
@@ -167,9 +167,7 @@ function Profile({
           <p style={{ whiteSpace: "pre-wrap" }}>{q.data.prompt}</p>
           <h3>Candidate response</h3>
           {q.document ? (
-            <Suspense fallback={<p>Loading response…</p>}>
-              <FormattedResponse document={q.document} sketch={q.sketch} />
-            </Suspense>
+            <FormattedResponse document={q.document} sketch={q.sketch} />
           ) : (
             <p style={{ whiteSpace: "pre-wrap" }}>
               {q.data.options[q.answer] || q.answer || "Unanswered"}
