@@ -10,6 +10,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/beyond-sure-admin-portal",
+      "destination": "/index.html"
+    },
+    {
       "source": "/test/:token",
       "destination": "/index.html"
     },
