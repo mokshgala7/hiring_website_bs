@@ -8,6 +8,9 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@tiptap/extension-table": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

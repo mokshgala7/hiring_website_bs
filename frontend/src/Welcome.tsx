@@ -103,7 +103,7 @@ export function Welcome({
                 Round time limits
               </dt>
               <dd>
-                {config?.mcq_minutes ?? 35} + {config?.written_minutes ?? 20}{" "}
+                {config?.mcq_minutes ?? 5} + {config?.written_minutes ?? 20}{" "}
                 min
               </dd>
             </div>
@@ -132,7 +132,7 @@ export function Welcome({
               MonitorCheck,
               "01",
               "Registration & checks",
-              "Confirm your details and verify your camera and microphone before starting.",
+              "Confirm your details and verify your camera before starting.",
             ],
             [
               ListChecks,

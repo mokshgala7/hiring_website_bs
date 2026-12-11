@@ -6,7 +6,7 @@
       "destination": "https://dzxorhqk0h.execute-api.ap-south-1.amazonaws.com/api/:path*"
     },
     {
-      "source": "/admin",
+      "source": "/beyond-sure-admin-portal",
       "destination": "/index.html"
     },
     {

@@ -1,3 +1,6 @@
+import type { JSONContent } from "@tiptap/react";
+import type { Sketch } from "./WrittenAnswer";
+
 export async function request(path: string, body?: unknown) {
   const res = await fetch("/api" + path, {
     method: body === undefined ? "GET" : "POST",
@@ -35,8 +38,8 @@ export type Q = {
   prompt: string;
   options: { id: string; text: string }[];
   answer: string;
-  practice_answer?: string;
-  practice_explanation?: string;
+  document?: JSONContent | null;
+  sketch?: Sketch | null;
   marked: boolean;
   eliminated: string[];
   revision: number;

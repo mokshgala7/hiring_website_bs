@@ -1,13 +1,16 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { Bookmark, ChevronUp, AudioLines, Camera } from "lucide-react";
+import { Bookmark, ChevronUp, Camera, Maximize, ArrowLeft, CircleHelp, Timer } from "lucide-react";
 import type { Session, Q } from "./api";
 import { DevicePanel, type Devices } from "./Devices";
+const WrittenAnswer = lazy(() => import("./WrittenAnswer").then((module) => ({ default: module.WrittenAnswer })));
 type Props = {
   s: Session;
   dev: Devices;
@@ -19,7 +22,6 @@ type Props = {
   full: boolean;
   status: string;
   counts: Record<string, number>;
-  notice: string;
   edit: (p: Partial<Q>) => void;
   move: (i: number) => Promise<void>;
   flush: () => Promise<boolean>;
@@ -70,7 +72,6 @@ export function SatRound({
   full,
   status,
   counts,
-  notice,
   edit,
   move,
   flush,
@@ -86,11 +87,11 @@ export function SatRound({
     [fsError, setFsError] = useState("");
   const panes = useRef<HTMLDivElement>(null),
     q = qs[idx],
-    answered = qs.filter((q) => q.answer.trim()).length,
+    answered = qs.filter((q) => q.answer.trim() || q.sketch?.length).length,
     marked = qs.filter((q) => q.marked).length,
     disabled = busy || !dev.ready || seconds <= 0;
   const mcq = s.stage === "mcq",
-    round = mcq ? "Multiple-choice round" : "Written round";
+    round = mcq ? "Multiple-choice round" : "Round 2 — Written Assessment";
   useEffect(() => {
     const fn = () => setReview(location.hash === "#review");
     window.addEventListener("hashchange", fn);
@@ -127,9 +128,9 @@ export function SatRound({
             disabled={busy}
             aria-current={idx === i ? "step" : undefined}
             className={
-              (v.answer ? "" : "secondary") + (idx === i ? " active" : "")
+              ((v.answer || v.sketch?.length) ? "" : "secondary") + (idx === i ? " active" : "")
             }
-            aria-label={`Question ${i + 1}, ${v.answer ? "answered" : "unanswered"}${v.marked ? ", for review" : ""}`}
+            aria-label={`Question ${i + 1}, ${(v.answer || v.sketch?.length) ? "answered" : "unanswered"}${v.marked ? ", for review" : ""}`}
             onClick={() => visit(i)}
           >
             {i + 1}
@@ -142,36 +143,52 @@ export function SatRound({
   return (
     <main
       className="sat-shell"
-      onCopy={(e) => e.preventDefault()}
+      onCopy={(e) => {
+        if (mcq || !(e.target as HTMLElement).closest(".written-answer .tiptap")) e.preventDefault();
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <div className="sat-top">
-        <div>
-          <small>Stage {mcq ? "2" : "3"} · Recruitment Assessment</small>
+        <div className="sat-heading">
           <h1>{round}</h1>
-          <button className="textbtn" onClick={() => setModal("directions")}>
-            Directions
-          </button>{" "}
-          ·{" "}
-          <button
-            className="textbtn"
-            disabled={busy}
-            onClick={async () => {
-              if (await flush()) location.assign("/");
-            }}
-          >
-            Back to home
-          </button>
+          <div className="sat-header-actions">
+            <button className="textbtn" onClick={() => setModal("directions")}>
+              <CircleHelp size={15} aria-hidden="true" /> Directions
+            </button>
+            <button
+              className="textbtn"
+              disabled={busy}
+              onClick={async () => {
+                if (await flush()) location.assign("/");
+              }}
+            >
+              <ArrowLeft size={15} aria-hidden="true" /> Back to home
+            </button>
+          </div>
+        </div>
+        <div className="sat-save">
+          <div className="sat-progress-label">
+            <span>{answered} of {qs.length} answered</span>
+            <span role="status">{status}</span>
+          </div>
+          <progress aria-label="Questions answered" value={answered} max={qs.length} />
+          <div className="sat-activity">
+            <span>Tab switches {counts.tab || 0}</span>
+            <span>Fullscreen exits {counts.fullscreen || 0}</span>
+          </div>
         </div>
         <div className="sat-clock">
-          {!hidden && (
-            <time className="timer" aria-label="Remaining time">
-              {String(Math.floor(seconds / 60)).padStart(2, "0")}:
-              {String(seconds % 60).padStart(2, "0")}
-            </time>
-          )}
+          <div className="sat-time">
+            <Timer size={18} aria-hidden="true" />
+            {!hidden && (
+              <time aria-label="Remaining time">
+                {String(Math.floor(seconds / 60)).padStart(2, "0")}:
+                {String(seconds % 60).padStart(2, "0")}
+              </time>
+            )}
+          </div>
           <button
-            className="secondary"
+            className="textbtn"
             onClick={() => {
               hide(!hidden);
               sessionStorage.setItem("bs-hide-time", hidden ? "no" : "yes");
@@ -180,47 +197,30 @@ export function SatRound({
             {hidden ? "Show timer" : "Hide timer"}
           </button>
         </div>
-        <div role="status" className="sat-save">
-          {status}
-          <progress
-            aria-label="Questions answered"
-            value={answered}
-            max={qs.length}
-          />
-          {answered} of {qs.length} answered
+        <div className="sat-camera">
+          {dev.ready ? (
+            <video
+              aria-label="Local camera preview"
+              autoPlay
+              muted
+              playsInline
+              ref={(node) => {
+                if (node && node.srcObject !== dev.stream) node.srcObject = dev.stream;
+              }}
+            />
+          ) : (
+            <div className="sat-camera-placeholder" aria-hidden="true"><Camera size={20} /></div>
+          )}
+          <span>{dev.ready ? "Local camera preview" : seconds === 0 ? "Camera stopped" : "Camera disconnected"}</span>
         </div>
       </div>
-      <div className="sat-monitor">
-        <Camera size={17} />
-        <span>Camera · {dev.ready ? "Connected" : "Verify"}</span>
-        <span>Microphone · {dev.ready ? "Connected" : "Verify"}</span>
-        <span>Tab switches · {counts.tab || 0}</span>
-        <span>Fullscreen exits · {counts.fullscreen || 0}</span>
-        <div className="sat-video">
-          <video
-            aria-label="Local camera preview"
-            autoPlay
-            muted
-            playsInline
-            ref={(node) => {
-              if (node && node.srcObject !== dev.stream)
-                node.srcObject = dev.stream;
-            }}
-          />
-        </div>
-      </div>
-      {notice && (
-        <div className="sat-alert small" role="status">
-          {notice}
-        </div>
-      )}
       {!online && (
         <p className="notice">
           Connection interrupted. Unsaved responses will retry after
           reconnection.
         </p>
       )}
-      {!dev.ready && (
+      {!dev.ready && seconds > 0 && (
         <div className="sat-verify">
           <div>
             <h3>Restore device access</h3>
@@ -241,7 +241,7 @@ export function SatRound({
                 )
             }
           >
-            Enter fullscreen
+            <Maximize size={15} aria-hidden="true" /> Enter fullscreen
           </button>{" "}
           {fsError}
         </div>
@@ -264,7 +264,7 @@ export function SatRound({
               Return to assessment
             </button>
             <button disabled={disabled} onClick={() => setModal("submit")}>
-              Submit Test
+              {mcq ? "Submit Test" : "Final Submit"}
             </button>
           </div>
         </section>
@@ -280,8 +280,9 @@ export function SatRound({
           }
         >
           <section className="sat-material">
-            <div className="kicker">Question {idx + 1} · Material</div>
-            <p className="prompt">{q.prompt}</p>
+            <div className="kicker">Question {idx + 1}</div>
+            {!mcq && <h2 className="sat-question-title">{q.title}</h2>}
+            <p className={mcq ? "prompt" : "prompt written-prompt"}>{q.prompt}</p>
             <span className="sat-watermark">
               {s.name} · {s.id.slice(0, 8)}
             </span>
@@ -328,7 +329,7 @@ export function SatRound({
           </div>
           <section className="sat-response">
             <div className="sat-tools">
-              <b>{idx + 1}</b>
+              {mcq ? <b>{idx + 1}</b> : <span className="sat-response-label">Your response</span>}
               <button
                 className="textbtn"
                 disabled={disabled}
@@ -352,12 +353,6 @@ export function SatRound({
             {mcq ? (
               <>
                 <p>Select one answer.</p>
-                <strong className="sat-sound">
-                  <AudioLines size={17} /> Times sound detected ·{" "}
-                  <output aria-label="Times sound detected" aria-live="polite">
-                    {counts.sound || 0}
-                  </output>
-                </strong>
 
                 {q.options.map((o, i) => {
                   const gone = q.eliminated.includes(o.id),
@@ -403,6 +398,17 @@ export function SatRound({
                   );
                 })}
               </>
+            ) : s.config.rich_text ? (
+              <Suspense fallback={<p>Loading answer editor…</p>}>
+                <WrittenAnswer
+                  key={q.id}
+                  question={q}
+                  disabled={disabled}
+                  edit={edit}
+                  minimum={s.config.written_min_words}
+                  maximum={s.config.written_max_words}
+                />
+              </Suspense>
             ) : (
               <label>
                 Your response
@@ -427,21 +433,7 @@ export function SatRound({
                 </small>
               </label>
             )}
-            {!mcq && (
-              <strong className="sat-sound">
-                <AudioLines size={17} /> Times sound detected ·{" "}
-                <output aria-label="Times sound detected" aria-live="polite">
-                  {counts.sound || 0}
-                </output>
-              </strong>
-            )}
-            {q.practice_answer && (
-              <div className="notice">
-                <strong>Correct answer</strong> · {q.practice_answer}
-                <p>{q.practice_explanation}</p>
-              </div>
-            )}
-            <p className="small">Category · {q.title}</p>
+            {mcq && <p className="small">Category · {q.title}</p>}
           </section>
         </div>
       )}

@@ -2,21 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { SatRound } from "./SatRound";
 import { api, type Q, type Session } from "./api";
 import { DevicePanel, type Devices } from "./Devices";
-type Draft = Pick<Q, "answer" | "marked" | "eliminated" | "revision">;
+type Draft = Pick<Q, "answer" | "marked" | "eliminated" | "revision" | "document" | "sketch">;
 export function Exam({
   s,
   dev,
   accept,
   counts,
-  notice,
 }: {
   s: Session;
   dev: Devices;
   accept: (s: Session) => void;
   counts: Record<string, number>;
-  notice: string;
 }) {
   const key = "bs-drafts-" + s.id + "-" + s.stage;
+  const [cached] = useState<Record<string, Draft>>(() => {
+    try {
+      const data = JSON.parse(sessionStorage.getItem(key) || "{}");
+      return data && typeof data === "object" ? data : {};
+    } catch {
+      return {};
+    }
+  });
   const [idx, setIdx] = useState(() =>
       Math.max(
         0,
@@ -26,11 +32,10 @@ export function Exam({
         ),
       ),
     ),
-    [qs, setQs] = useState<Q[]>(s.questions),
+    [qs, setQs] = useState<Q[]>(() => s.questions.map((q) => ({ ...q, ...cached[q.id] }))),
     [status, setStatus] = useState("All changes saved"),
     [busy, setBusy] = useState(false);
-  const drafts = useRef<Record<string, Draft>>({}),
-    saved = useRef(s.questions),
+  const drafts = useRef(cached),
     chain = useRef<Promise<boolean>>(Promise.resolve(true)),
     timer = useRef(0),
     origin = useRef(performance.now());
@@ -40,20 +45,27 @@ export function Exam({
     [online, setOnline] = useState(navigator.onLine),
     [full, setFull] = useState(!!document.fullscreenElement);
   function cache() {
-    if (Object.keys(drafts.current).length)
-      sessionStorage.setItem(key, JSON.stringify(drafts.current));
-    else sessionStorage.removeItem(key);
+    try {
+      if (Object.keys(drafts.current).length)
+        sessionStorage.setItem(key, JSON.stringify(drafts.current));
+      else sessionStorage.removeItem(key);
+    } catch {
+      // Continue saving to the server if the browser's storage quota is exhausted.
+    }
   }
   function edit(patch: Partial<Draft>) {
+    if (seconds <= 0 || !dev.ready || busy) return;
     const item = qs[idx];
-    const next = { ...item, ...patch };
+    const next = { ...item, ...drafts.current[item.id], ...patch };
     drafts.current[item.id] = {
       answer: next.answer,
       marked: next.marked,
       eliminated: next.eliminated,
       revision: next.revision,
+      document: next.document,
+      sketch: next.sketch,
     };
-    setQs(qs.map((q) => (q.id === item.id ? next : q)));
+    setQs((prev) => prev.map((q) => (q.id === item.id ? next : q)));
     cache();
     setStatus("Saving…");
     clearTimeout(timer.current);
@@ -68,7 +80,9 @@ export function Exam({
           const res = await api("/answer", {
             stage: s.stage,
             qid: id,
-            value: d.answer,
+            ...(s.stage === "written" && s.config.rich_text
+              ? { document: d.document ?? { type: "doc", content: [{ type: "paragraph" }] }, sketch: d.sketch }
+              : { value: d.answer }),
             marked: d.marked,
             eliminated: d.eliminated,
             revision: d.revision,
@@ -96,13 +110,7 @@ export function Exam({
     return chain.current;
   }
   useEffect(() => {
-    try {
-      drafts.current = JSON.parse(sessionStorage.getItem(key) || "{}");
-      setQs(saved.current.map((q) => ({ ...q, ...drafts.current[q.id] })));
-      if (Object.keys(drafts.current).length) void flush();
-    } catch {
-      sessionStorage.removeItem(key);
-    }
+    if (Object.keys(drafts.current).length) void flush();
     const tick = setInterval(
       () =>
         setSeconds(
@@ -140,6 +148,7 @@ export function Exam({
   }, [key]);
   useEffect(() => {
     if (seconds !== 0) return;
+    if (s.stage === "written") dev.stop();
     let alive = true;
     const check = async () => {
       try {
@@ -194,8 +203,7 @@ export function Exam({
           full,
           status,
           counts,
-          notice,
-          edit,
+                  edit,
           move,
           flush,
           submit,
@@ -205,15 +213,31 @@ export function Exam({
   return (
     <main className="wrap page">
       <div className="kicker">Stage 3 · {s.name}</div>
-      <h1>Written round instructions</h1>
+      <h1>BeyondSure — Written Recruitment Assessment</h1>
       <div className="twocol">
         <section className="panel stack">
           <h2>You qualified for the written round</h2>
-          <p>
-            You have {s.config.written_minutes} minutes to respond to workplace
-            scenarios. You can revisit questions and submit partial answers for
-            manual review.
-          </p>
+          {s.config.rich_text ? (
+            <>
+              <p>
+                Answer all {s.config.written_count === 4 ? "four" : s.config.written_count} questions in {s.config.written_min_words} to {s.config.written_max_words} words each. State your assumptions, use numbers wherever you can, and say what you would check first. Bullets, rough tables and sketches are welcome. We are judging your thinking, not your polish.
+              </p>
+              <p>You may use any tools you like, subject to the assessment's browser restrictions, but expect to defend every answer live.</p>
+              <h3>Assessment rules</h3>
+              <ul>
+                <li>You have {s.config.written_minutes} minutes to complete all {s.config.written_count === 4 ? "four" : s.config.written_count} questions.</li>
+                <li>The timer will begin when you start the written assessment.</li>
+                <li>The timer cannot be paused or restarted.</li>
+                <li>You may navigate between questions during the assessment.</li>
+                <li>Your responses will be saved automatically.</li>
+                <li>Local camera monitoring will remain active.</li>
+                <li>Responses will be submitted automatically when the timer expires.</li>
+                <li>You cannot edit your responses after final submission.</li>
+              </ul>
+            </>
+          ) : (
+            <p>You have {s.config.written_minutes} minutes to respond to workplace scenarios. You can revisit questions and submit partial answers for manual review.</p>
+          )}
           <p>
             Automatic start in{" "}
             <strong>

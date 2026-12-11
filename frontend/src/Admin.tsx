@@ -1,10 +1,19 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api, download } from "./api";
 type Row = Record<string, any>;
+type Criterion = { label: string; maximum: number };
+const FormattedResponse = lazy(() => import("./WrittenAnswer").then((module) => ({ default: module.FormattedResponse })));
+const historicalRubric: Criterion[] = [
+  { label: "Understanding", maximum: 2 },
+  { label: "Reasoning", maximum: 3 },
+  { label: "Practicality", maximum: 3 },
+  { label: "Clarity & structure", maximum: 2 },
+];
 const decisions = ["Pending review", "Shortlisted", "On hold", "Rejected"];
 const cols: Record<string, string> = {
   name: "Name",
   email: "Email",
+  age: "Age (years)",
   mobile: "Mobile",
   college: "College",
   degree: "Qualification",
@@ -15,38 +24,33 @@ const cols: Record<string, string> = {
   written_marks: "Written marks",
   review: "Final review",
   seconds: "Time (s)",
-  sound: "Times sound detected",
   tab: "Tab switches",
   fullscreen: "Fullscreen exits",
   camera: "Camera interruptions",
-  microphone: "Mic interruptions",
 };
 function Grading({
   q,
   attempt,
+  rubric,
   run,
 }: {
   q: Row;
   attempt: string;
+  rubric: Criterion[];
   run: (fn: () => Promise<void>) => void;
 }) {
-  const [marks, set] = useState<number[]>(q.marks || [0, 0, 0, 0]),
+  const [marks, set] = useState<number[]>(q.marks || rubric.map(() => 0)),
     [remarks, comment] = useState(q.remarks || "");
   return (
     <div>
       <div className="fields">
-        {[
-          "Understanding / 2",
-          "Reasoning / 3",
-          "Practicality / 3",
-          "Clarity & structure / 2",
-        ].map((l, i) => (
-          <label key={l}>
-            {l}
+        {rubric.map(({ label, maximum }, i) => (
+          <label key={i}>
+            {label} / {maximum}
             <input
               type="number"
               min="0"
-              max={[2, 3, 3, 2][i]}
+              max={maximum}
               value={marks[i]}
               onChange={(e) =>
                 set(marks.map((n, j) => (i === j ? Number(e.target.value) : n)))
@@ -95,11 +99,20 @@ function Profile({
             .slice(2)
             .map(([k, l]) => (
               <div key={k}>
-                {l} · {String(c[k] ?? "—")}
+                {l} · {k === "score" && c.score != null ? `${c.score}/${c.mcq_max}` : String(c[k] ?? "—")}
               </div>
             ))}
         </div>
         <p>{[c.specialisation, c.year, c.city].filter(Boolean).join(" · ")}</p>
+        {c.qualified && (
+          <div className="fields">
+            <div>Written evaluation · {c.evaluation_status}</div>
+            <div>Total written words · {c.total_written_words}</div>
+            <div>Written start · {c.written_start ? new Date(c.written_start).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</div>
+            <div>Written submitted · {c.stage === "finished" ? new Date(c.finished).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</div>
+            <div>Written time (s) · {c.written_seconds ?? "—"}</div>
+          </div>
+        )}
         {c.attempt && (
           <label>
             Final review
@@ -148,11 +161,18 @@ function Profile({
           <summary>
             {i + 1}. {q.data.title}
           </summary>
-          <p>{q.data.prompt}</p>
+          <p style={{ whiteSpace: "pre-wrap" }}>{q.data.prompt}</p>
           <h3>Candidate response</h3>
-          <p style={{ whiteSpace: "pre-wrap" }}>
-            {q.data.options[q.answer] || q.answer || "Unanswered"}
-          </p>
+          {q.document ? (
+            <Suspense fallback={<p>Loading response…</p>}>
+              <FormattedResponse document={q.document} sketch={q.sketch} />
+            </Suspense>
+          ) : (
+            <p style={{ whiteSpace: "pre-wrap" }}>
+              {q.data.options[q.answer] || q.answer || "Unanswered"}
+            </p>
+          )}
+          {q.data.kind === "written" && <p>Word count · {q.word_count}</p>}
           {q.data.kind === "mcq" && (
             <p>
               <b>Correct answer</b> · {q.data.options[q.data.correct]}
@@ -160,12 +180,14 @@ function Profile({
               <b>Marks</b> · {q.answer === q.data.correct ? c.mcq_marks : 0}
             </p>
           )}
-          <p>
-            <b>{q.data.kind === "mcq" ? "Explanation" : "Expected response"}</b>{" "}
-            · {q.data.guidance}
-          </p>
+          {q.data.guidance && (
+            <p>
+              <b>{q.data.kind === "mcq" ? "Explanation" : "Expected response"}</b>{" "}
+              · {q.data.guidance}
+            </p>
+          )}
           {q.data.kind === "written" && c.stage === "finished" && (
-            <Grading q={q} attempt={c.attempt} run={run} />
+            <Grading q={q} attempt={c.attempt} rubric={c.written_rubric ?? historicalRubric} run={run} />
           )}
         </details>
       ))}
@@ -173,7 +195,7 @@ function Profile({
         <summary>Activity log ({detail.events.length})</summary>
         {detail.events.map((e: Row, i: number) => (
           <div key={i}>
-            {new Date(e.at).toLocaleString()} · {e.kind}
+            {new Date(e.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} · {e.kind}
           </div>
         ))}
       </details>
@@ -212,7 +234,7 @@ function Editor({
         </label>
       )}
       <div className="fields">
-        {Object.keys(config).map((k) => (
+        {Object.keys(config).filter((k) => k !== "written_rubric").map((k) => (
           <label key={k}>
             {k.replaceAll("_", " ")}
             <input
@@ -226,6 +248,32 @@ function Editor({
           </label>
         ))}
       </div>
+      <details>
+        <summary>Manual marking criteria</summary>
+        <p>Add criteria to score written responses in this assessment version. Leave the list empty for remarks-only review.</p>
+        {(config.written_rubric ?? historicalRubric).map((criterion: Criterion, index: number, all: Criterion[]) => (
+          <div key={index} className="fields">
+            <label>
+              Criterion
+              <input value={criterion.label} onChange={(event) => setConfig({
+                ...config, written_rubric: all.map((entry, row) => row === index ? { ...entry, label: event.target.value } : entry),
+              })} />
+            </label>
+            <label>
+              Maximum marks
+              <input type="number" min="1" max="100" value={criterion.maximum} onChange={(event) => setConfig({
+                ...config, written_rubric: all.map((entry, row) => row === index ? { ...entry, maximum: Number(event.target.value) } : entry),
+              })} />
+            </label>
+            <button className="secondary" onClick={() => setConfig({
+              ...config, written_rubric: all.filter((_, row) => row !== index),
+            })}>Remove criterion</button>
+          </div>
+        ))}
+        <button className="secondary" disabled={(config.written_rubric ?? historicalRubric).length >= 12} onClick={() => setConfig({
+          ...config, written_rubric: [...(config.written_rubric ?? historicalRubric), { label: "", maximum: 1 }],
+        })}>Add criterion</button>
+      </details>
       {qs.map((q, i) => (
         <details key={i} className="panel">
           <summary>
@@ -328,7 +376,7 @@ function Editor({
     </div>
   );
 }
-export function Admin() {
+export function Admin({section, invitation}: {section?: string; invitation?:string}) {
   const [rows, setRows] = useState<Row[]>([]),
     [versions, setVersions] = useState<Row[]>([]),
     [version, selectVersion] = useState(""),
@@ -341,6 +389,14 @@ export function Admin() {
     [search, find] = useState(""),
     [filter, setFilter] = useState(""),
     [csv, setCsv] = useState("");
+  useEffect(() => {
+    if (section) {
+      setTab(section === "Assessment Management" ? "Assessments" : "Candidates");
+      setFilter(section === "Shortlisted Candidates" ? "Shortlisted" : "");
+      setDetail(null);
+    }
+    if (invitation) api("/admin/candidate/"+invitation).then(setDetail).catch(e=>setMsg(e.message));
+  },[section, invitation]);
   async function refresh() {
     const [r, v] = await Promise.all([
       api("/admin/candidates"),
@@ -434,6 +490,7 @@ export function Admin() {
   const v = versions.find((v) => v.id === version);
   return (
     <main className="wrap page stack">
+      {!section && <>
       <div className="row">
         <span className="kicker grow">Recruitment team</span>
         <button
@@ -462,6 +519,7 @@ export function Admin() {
           </button>
         ))}
       </nav>
+      </>}
       {msg && (
         <p role="status" className="notice">
           {msg}
@@ -589,7 +647,7 @@ export function Admin() {
               >
                 {versions.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.title} · {new Date(v.created).toLocaleString()} ·{" "}
+                    {v.title} · {new Date(v.created).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} ·{" "}
                     {v.id.slice(0, 8)}
                   </option>
                 ))}

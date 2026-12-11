@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Candidate } from "./Candidate";
-import { Admin } from "./Admin";
+import { Portal } from "./Portal";
 import "./style.css";
 function App() {
   if (location.pathname === "/") {
@@ -30,10 +30,8 @@ function App() {
           <span>Recruitment Assessment</span>
         </div>
       </header>
-      {["/admin", "/beyond-sure-admin-portal"].includes(
-        location.pathname.replace(/\/$/, ""),
-      ) ? (
-        <Admin />
+      {location.pathname.replace(/\/$/, "") === "/beyond-sure-admin-portal" ? (
+        <Portal />
       ) : (
         <Candidate />
       )}

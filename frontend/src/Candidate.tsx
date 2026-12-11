@@ -3,13 +3,6 @@ import { Welcome } from "./Welcome";
 import { api, type Config, type Session } from "./api";
 import { useDevices, DevicePanel } from "./Devices";
 import { Exam } from "./Exam";
-const defaults = {
-  mcq_minutes: 35,
-  written_minutes: 20,
-  sound_threshold: 0.12,
-  sound_duration_ms: 700,
-  sound_cooldown_ms: 5000,
-};
 export function Candidate() {
   const token = location.pathname.match(/^\/test\/([\w-]+)\/?$/)?.[1];
   const [invite, setInvite] = useState<{
@@ -21,8 +14,7 @@ export function Candidate() {
     [err, setErr] = useState(""),
     [busy, setBusy] = useState(false),
     [ack, setAck] = useState(false),
-    [counts, setCounts] = useState<Record<string, number>>({}),
-    [notice, setNotice] = useState("");
+    [counts, setCounts] = useState<Record<string, number>>({});
   const live = useRef<Session | null>(null),
     events = useRef<{ id: string; kind: string; observed_at: string }[]>([]),
     sending = useRef(false);
@@ -56,17 +48,17 @@ export function Candidate() {
       JSON.stringify(events.current),
     );
     setCounts((c) => ({ ...c, [kind]: (c[kind] || 0) + 1 }));
-    if (kind === "sound")
-      setNotice("Sound detected. Please keep your surroundings quiet.");
     void send();
   }
-  const dev = useDevices(s?.config || invite?.config || defaults, record);
+  const dev = useDevices(record);
   function accept(next: Session) {
     const previous = live.current;
     if (next.id && previous?.id !== next.id) {
       try {
-        events.current = JSON.parse(
+        events.current = (JSON.parse(
           sessionStorage.getItem("bs-events-" + next.id) || "[]",
+        ) as typeof events.current).filter(({ kind }) =>
+          ["camera", "restored", "tab", "fullscreen", "blur"].includes(kind),
         );
       } catch {
         events.current = [];
@@ -157,13 +149,14 @@ export function Candidate() {
       await document.documentElement.requestFullscreen();
       const next = await api("/start", {
         token,
-        profile: { ...profile, year: Number(profile.year) },
+        profile: {
+          ...profile,
+          age: Number(profile.age),
+          year: Number(profile.year),
+        },
         acknowledged: true,
         camera: dev.stream
           ?.getVideoTracks()
-          .some((t) => t.readyState === "live" && !t.muted),
-        microphone: dev.stream
-          ?.getAudioTracks()
           .some((t) => t.readyState === "live" && !t.muted),
       });
       sessionStorage.removeItem("bs-receipt");
@@ -195,7 +188,6 @@ export function Candidate() {
         dev={dev}
         accept={accept}
         counts={counts}
-        notice={notice}
       />
     );
   if (!invite && (token || location.pathname !== "/"))
@@ -227,11 +219,15 @@ export function Candidate() {
               <div className="fields">
                 <label>
                   Full name
-                  <input readOnly value={invite.name} />
+                  <input name="name" required maxLength={160} readOnly={!!invite.name} defaultValue={invite.name} />
                 </label>
                 <label>
                   Email address
-                  <input readOnly value={invite.email} />
+                  <input name="email" type="email" required maxLength={254} readOnly={!!invite.email} defaultValue={invite.email} />
+                </label>
+                <label>
+                  Age (years)
+                  <input name="age" type="number" min={1} max={120} step={1} required />
                 </label>
                 {[
                   ["mobile", "Mobile number"],
@@ -276,18 +272,16 @@ export function Candidate() {
                   connection. Copying and pasting are restricted.
                 </li>
                 <li>
-                  Keep your camera and microphone connected. Tab switches,
-                  fullscreen exits, focus loss, sound events and device
-                  interruptions are logged.
+                  Keep your camera connected. Tab switches, fullscreen exits,
+                  focus loss and camera interruptions are logged.
                 </li>
               </ul>
               <h3>Candidate privacy</h3>
               <p>
                 The recruitment team may review your registration details,
-                answers, timing and activity events. Camera and microphone
-                processing stays on your device. No audio, video or photographs
-                are recorded or transmitted. Sound events alone do not determine
-                recruitment outcomes.
+                answers, timing and activity events. Your camera preview stays
+                on your device. Video and photographs are never recorded or
+                transmitted. The recruitment team reviews activity alongside your responses.
               </p>
               <label className="row">
                 <input
