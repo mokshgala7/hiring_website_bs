@@ -17,6 +17,7 @@ const pages = [
   "Candidates",
   "Assessment Management",
   "Results and Responses",
+  "Selected for Stage 2",
   "Shortlisted Candidates",
   "Administrator Management",
   "Activity Logs",
@@ -619,6 +620,7 @@ export function Portal() {
           "Candidates",
           "Assessment Management",
           "Results and Responses",
+          "Selected for Stage 2",
           "Shortlisted Candidates",
         ].includes(view) && (
           <Admin key={view} section={view} invitation={opened} />

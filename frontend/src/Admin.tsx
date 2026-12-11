@@ -24,7 +24,9 @@ const cols: Record<string, string> = {
   written_marks: "Written marks",
   review: "Final review",
   seconds: "Time (s)",
+  written_seconds: "Stage 2 time (s)",
   tab: "Tab switches",
+  blur: "Focus losses",
   fullscreen: "Fullscreen exits",
   camera: "Camera interruptions",
 };
@@ -97,6 +99,7 @@ function Profile({
         <div className="fields">
           {Object.entries(cols)
             .slice(2)
+            .filter(([k]) => k !== "written_seconds")
             .map(([k, l]) => (
               <div key={k}>
                 {l} · {k === "score" && c.score != null ? `${c.score}/${c.mcq_max}` : String(c[k] ?? "—")}
@@ -470,23 +473,44 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
         </form>
       </main>
     );
-  const metrics: Record<string, number> = {
-    Invitations: rows.length,
-    "Not attempted": rows.filter((r) => !r.attempt).length,
-    "In progress": rows.filter((r) =>
-      ["mcq", "transition", "written"].includes(r.stage),
-    ).length,
-    "MCQ completed": rows.filter((r) => r.score != null).length,
-    Qualified: rows.filter((r) => r.qualified).length,
-    "Not qualified": rows.filter((r) => r.qualified === false).length,
-    "Written in progress": rows.filter((r) => r.stage === "written").length,
-    "Written completed": rows.filter((r) => r.stage === "finished").length,
-    Expired: rows.filter(
-      (r) => r.invitation_status === "Expired" || r.timed_out,
-    ).length,
-    Shortlisted: rows.filter((r) => r.review === "Shortlisted").length,
-    Rejected: rows.filter((r) => r.review === "Rejected").length,
-  };
+  const stage2Only = section === "Selected for Stage 2";
+  const base = stage2Only ? rows.filter((r) => r.qualified === true) : rows;
+  const visible = base.filter(
+    (r) =>
+      (r.name + " " + r.email + " " + (r.college || ""))
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
+      (!filter ||
+        (filter === "Selected for Stage 2"
+          ? r.qualified === true
+          : [r.stage, r.review, r.invitation_status].includes(filter))),
+  );
+  const metrics: Record<string, number> = stage2Only
+    ? {
+        "Selected for Stage 2": base.length,
+        "Transition pending": base.filter((r) => r.stage === "transition").length,
+        "Written in progress": base.filter((r) => r.stage === "written").length,
+        "Written completed": base.filter((r) => r.stage === "finished").length,
+        Shortlisted: base.filter((r) => r.review === "Shortlisted").length,
+        Rejected: base.filter((r) => r.review === "Rejected").length,
+      }
+    : {
+        Invitations: rows.length,
+        "Not attempted": rows.filter((r) => !r.attempt).length,
+        "In progress": rows.filter((r) =>
+          ["mcq", "transition", "written"].includes(r.stage),
+        ).length,
+        "MCQ completed": rows.filter((r) => r.score != null).length,
+        Qualified: rows.filter((r) => r.qualified).length,
+        "Not qualified": rows.filter((r) => r.qualified === false).length,
+        "Written in progress": rows.filter((r) => r.stage === "written").length,
+        "Written completed": rows.filter((r) => r.stage === "finished").length,
+        Expired: rows.filter(
+          (r) => r.invitation_status === "Expired" || r.timed_out,
+        ).length,
+        Shortlisted: rows.filter((r) => r.review === "Shortlisted").length,
+        Rejected: rows.filter((r) => r.review === "Rejected").length,
+      };
   const v = versions.find((v) => v.id === version);
   return (
     <main className="wrap page stack">
@@ -556,6 +580,7 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
                   >
                     <option value="">All candidates</option>
                     {[
+                      "Selected for Stage 2",
                       "Invited",
                       "Used",
                       "Expired",
@@ -598,18 +623,7 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
                     </tr>
                   </thead>
                   <tbody>
-                    {rows
-                      .filter(
-                        (r) =>
-                          (r.name + " " + r.email + " " + (r.college || ""))
-                            .toLowerCase()
-                            .includes(search.toLowerCase()) &&
-                          (!filter ||
-                            [r.stage, r.review, r.invitation_status].includes(
-                              filter,
-                            )),
-                      )
-                      .map((r) => (
+                    {visible.map((r) => (
                         <tr key={r.id}>
                           {Object.keys(cols).map((k) => (
                             <td key={k}>
@@ -633,7 +647,15 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
                       ))}
                   </tbody>
                 </table>
-                {!rows.length && <p>No invitations have been generated yet.</p>}
+                {!visible.length && (
+                  <p>
+                    {!rows.length
+                      ? "No invitations have been generated yet."
+                      : stage2Only
+                        ? "No candidates have qualified for Stage 2 yet."
+                        : "No matching candidates."}
+                  </p>
+                )}
               </div>
             </>
           )
