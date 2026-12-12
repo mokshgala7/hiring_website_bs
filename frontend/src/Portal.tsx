@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { LayoutDashboard, Link2, PlusCircle, Users, ClipboardList, FileText, ListChecks, Star, UserCog, History, Settings, LogOut, SlidersHorizontal, ChevronDown } from "lucide-react";
+import "./dashboard.css";
 import { Admin } from "./Admin";
 import { api, download } from "./api";
 type Row = Record<string, any>;
@@ -9,6 +11,12 @@ const data = (e: Submit) => {
     string,
     string
   >;
+};
+const icons: Record<string, typeof Users> = {
+  Dashboard: LayoutDashboard, "Generate Links": PlusCircle, "Link Management": Link2,
+  Candidates: Users, "Assessment Management": ClipboardList, "Results and Responses": FileText,
+  "Selected for Stage 2": ListChecks, "Shortlisted Candidates": Star,
+  "Administrator Management": UserCog, "Activity Logs": History, Settings,
 };
 const pages = [
   "Dashboard",
@@ -75,6 +83,8 @@ export function Portal() {
     [requestId, request] = useState(crypto.randomUUID()),
     [account, editAccount] = useState<Row | null>(null),
     [logPage, setLogPage] = useState(0);
+  const [attemptedOnly, setAttemptedOnly] = useState(true);
+  const [updated, setUpdated] = useState<Date>();
   async function refresh() {
     const [r, v, b] = await Promise.all([
       api("/admin/candidates"),
@@ -84,6 +94,7 @@ export function Portal() {
     setRows(r);
     setVersions(v);
     setBatches(b);
+    setUpdated(new Date());
   }
   useEffect(() => {
     api("/admin/me")
@@ -194,7 +205,7 @@ export function Portal() {
     setPage(0);
     select([]);
   }
-  const matching = rows.filter(
+  const invitations = rows.filter(
     (r) =>
       (!filters.version || r.version === filters.version) &&
       (!filters.batch || r.batch === filters.batch) &&
@@ -205,6 +216,7 @@ export function Portal() {
         Date.parse(r.created) <
           Date.parse(filters.end + "T00:00:00+05:30") + 86400000),
   );
+  const matching = view === "Dashboard" && attemptedOnly ? invitations.filter(r => !!r.attempt) : invitations;
   const filtered = matching
     .filter(
       (r) =>
@@ -341,15 +353,14 @@ export function Portal() {
                 me.role === "super" ||
                 !["Administrator Management", "Activity Logs"].includes(p),
             )
-            .map((p) => (
-              <button
-                key={p}
-                aria-current={view === p ? "page" : undefined}
-                onClick={() => navigate(p)}
-              >
-                {p}
+            .map((p) => {
+              const Icon = icons[p];
+              return <button key={p} aria-current={view === p ? "page" : undefined}
+                className={["Generate Links","Candidates","Administrator Management","Settings"].includes(p) ? "group-start" : ""}
+                onClick={() => navigate(p)}>
+                <Icon size={17} aria-hidden />{p}
               </button>
-            ))}
+            })}
           <button
             onClick={() =>
               void run(async () => {
@@ -358,25 +369,65 @@ export function Portal() {
               })
             }
           >
-            Logout
+            <LogOut size={17} aria-hidden /> Logout
           </button>
         </nav>
       </aside>
       <section className="portal-content">
-        <h1>{view}</h1>
+        <div className="dashboard-title">
+          <h1>{view}</h1>
+          {view === "Dashboard" && <button onClick={() => navigate("Generate Links")}>＋ Generate links</button>}
+        </div>
         {feedback}
         {view === "Dashboard" && (
-          <>
-            {controls}
-            <div className="metrics">
-              {Object.entries(metrics).map(([k, v]) => (
-                <div key={k}>
-                  <strong>{v}</strong>
-                  <div>{k}</div>
-                </div>
-              ))}
-            </div>
-          </>
+          <div className="overview-board">
+            <details className="overview-filters">
+              <summary><SlidersHorizontal size={16}/> Filters
+                <span>{[attemptedOnly ? "Attempted" : "All invitations", names[filters.version] || "All assessments",batchNames[filters.batch] || "All batches",filters.start,filters.end].filter(Boolean).join(" · ")}</span>
+                <ChevronDown size={16}/>
+              </summary>
+              <label>Participation
+                <select value={attemptedOnly ? "Attempted" : "All invitations"} onChange={e => setAttemptedOnly(e.target.value === "Attempted")}>
+                  <option>Attempted</option>
+                  <option>All invitations</option>
+                </select>
+              </label>
+              {controls}
+              <button className="secondary" onClick={() => {setAttemptedOnly(false);filter({});setPage(0);select([]);}}>Clear filters</button>
+            </details>
+            {updated ? <>
+              <div className="overview-totals">
+                {(attemptedOnly ? ["Registered candidates","Assessments in progress","Assessments completed","Awaiting review"] : ["Total links","Registered candidates","Assessments in progress","Assessments completed"]).map((key) =>
+                  <div key={key}><span>{key === "Registered candidates" ? "Attempted" : key}</span><strong>{metrics[key]}</strong></div>)}
+              </div>
+              <div className="overview-grid">
+                <section>
+                  <h2>Candidate progress</h2>
+                  {["Registered candidates","Round 1 completed","Qualified for Round 2","Completed — All Rounds"].map((key,index) =>
+                    <div className="progress-step" key={key}>
+                      <div><span>{["Started","Completed Round 1","Qualified for Round 2","Completed Round 2"][index]}</span><b>{metrics[key]}</b></div>
+                      <progress aria-label={key} value={Number(metrics[key])} max={Number(metrics["Registered candidates"]) || 1}/>
+                    </div>)}
+                </section>
+                {!attemptedOnly && <section>
+                  <h2>Invitation links</h2>
+                  <div className="usage"><strong>{metrics["Link utilisation"]}</strong> used</div>
+                  {["Unused","Opened — Not Started","Expired","Revoked"].map(key =>
+                    <div key={key} className="overview-line"><span>{key}</span><b>{metrics[key]}</b></div>)}
+                </section>}
+                <section>
+                  <h2>Assessment status</h2>
+                  {states.slice(2,6).map(key => <div key={key} className="overview-line"><span>{key}</span><b>{metrics[key]}</b></div>)}
+                </section>
+                <section style={attemptedOnly ? {gridColumn:"1 / -1"} : undefined}>
+                  <h2>Recruitment review</h2>
+                  {["Awaiting review","Shortlisted","Rejected"].map(key => <div key={key} className="overview-line"><span>{key}</span><b>{metrics[key]}</b></div>)}
+                  <button className="review-link" onClick={() => navigate("Results and Responses")}>Review responses →</button>
+                </section>
+              </div>
+              <small>Updated {stamp(updated.toISOString())} IST · Refreshes every 30 seconds</small>
+            </> : <p>Loading dashboard…</p>}
+          </div>
         )}
         {view === "Generate Links" && (
           <>

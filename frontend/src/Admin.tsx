@@ -30,6 +30,34 @@ const cols: Record<string, string> = {
   fullscreen: "Fullscreen exits",
   camera: "Camera interruptions",
 };
+async function exportQualifiers(rows: Row[], format: string) {
+  const keys = Object.keys(cols);
+  const table = [
+    Object.values(cols),
+    ...rows.map(row => keys.map(key => row[key] ?? "")),
+  ];
+  const filename = "stage-1-qualifiers." + format;
+  if (format === "xlsx") {
+    const { default: writeExcelFile } = await import("write-excel-file/universal");
+    saveExport(await writeExcelFile(table).toBlob(), filename);
+    return;
+  }
+  const csv = table.map(row => row.map(value => {
+    const text = String(value);
+    const safe = /^\s*[=+@-]/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  }).join(",")).join("\r\n");
+  saveExport(new Blob(["\uFEFF", csv], {type: "text/csv;charset=utf-8"}), filename);
+}
+
+function saveExport(blob: Blob, filename: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 function Grading({
   q,
   attempt,
@@ -88,34 +116,18 @@ function Profile({
 }) {
   const c = detail.candidate,
     [reason, setReason] = useState("");
+  const [tab, setTab] = useState(c.qualified ? "Written answers" : "Stage 1 answers");
+  const sections = ["Stage 1 answers", ...(c.qualified ? ["Written answers"] : []), "Student details", "Activity"];
+  const time = (value: string) => value ? new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—";
+  function facts(values: Record<string, unknown>) {
+    return <dl className="review-facts">{Object.entries(values).map(([label,value]) =>
+      <div key={label}><dt>{label}</dt><dd>{String(value ?? "—")}</dd></div>)}</dl>;
+  }
   return (
-    <div className="stack">
-      <button className="secondary" onClick={back}>
-        Back to candidates
-      </button>
-      <div className="panel">
-        <h2>{c.name}</h2>
-        <p>{c.email}</p>
-        <div className="fields">
-          {Object.entries(cols)
-            .slice(2)
-            .filter(([k]) => k !== "written_seconds")
-            .map(([k, l]) => (
-              <div key={k}>
-                {l} · {k === "score" && c.score != null ? `${c.score}/${c.mcq_max}` : String(c[k] ?? "—")}
-              </div>
-            ))}
-        </div>
-        <p>{[c.specialisation, c.year, c.city].filter(Boolean).join(" · ")}</p>
-        {c.qualified && (
-          <div className="fields">
-            <div>Written evaluation · {c.evaluation_status}</div>
-            <div>Total written words · {c.total_written_words}</div>
-            <div>Written start · {c.written_start ? new Date(c.written_start).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</div>
-            <div>Written submitted · {c.stage === "finished" ? new Date(c.finished).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—"}</div>
-            <div>Written time (s) · {c.written_seconds ?? "—"}</div>
-          </div>
-        )}
+    <div className="student-review">
+      <button className="review-back" onClick={back}>← Back to candidates</button>
+      <div className="student-heading">
+        <div><h2>{c.name || "Unassigned invitation"}</h2><p>{c.email}</p></div>
         {c.attempt && (
           <label>
             Final review
@@ -134,6 +146,19 @@ function Profile({
           </label>
         )}
       </div>
+      {facts({
+        "Stage 1 score": c.score == null ? "—" : c.score + " / " + c.mcq_max,
+        "Stage 1 result": c.qualified == null ? "Pending" : c.qualified ? "Passed" : "Did not pass",
+        "Written evaluation": c.evaluation_status ?? "—",
+        "Written marks": c.written_marks
+      })}
+      <div className="review-tabs">{sections.map(label =>
+        <button key={label} aria-pressed={tab === label} onClick={() => setTab(label)}>{label}</button>)}</div>
+      <section hidden={tab !== "Student details"}>
+        {facts({"Age (years)":c.age, Mobile:c.mobile, College:c.college, Qualification:c.degree,
+          Specialisation:c.specialisation, Year:c.year, City:c.city, Invitation:c.invitation_status,
+          "Round status":c.stage, "Total time (s)":c.seconds, "Written start (IST)":time(c.written_start),
+          "Written submitted (IST)":c.stage === "finished" ? time(c.finished) : "—", "Written time (s)":c.written_seconds})}
       {!c.revoked && (
         <details className="panel">
           <summary>Issue replacement invitation</summary>
@@ -159,47 +184,36 @@ function Profile({
           </button>
         </details>
       )}
-      {detail.questions.map((q: Row, i: number) => (
-        <details className="panel" key={q.qid}>
-          <summary>
-            {i + 1}. {q.data.title}
-          </summary>
-          <p style={{ whiteSpace: "pre-wrap" }}>{q.data.prompt}</p>
-          <h3>Candidate response</h3>
-          {q.document ? (
-            <FormattedResponse document={q.document} sketch={q.sketch} />
-          ) : (
-            <p style={{ whiteSpace: "pre-wrap" }}>
-              {q.data.options[q.answer] || q.answer || "Unanswered"}
-            </p>
-          )}
-          {q.data.kind === "written" && <p>Word count · {q.word_count}</p>}
-          {q.data.kind === "mcq" && (
-            <p>
-              <b>Correct answer</b> · {q.data.options[q.data.correct]}
-              <br />
-              <b>Marks</b> · {q.answer === q.data.correct ? c.mcq_marks : 0}
-            </p>
-          )}
-          {q.data.guidance && (
-            <p>
-              <b>{q.data.kind === "mcq" ? "Explanation" : "Expected response"}</b>{" "}
-              · {q.data.guidance}
-            </p>
-          )}
-          {q.data.kind === "written" && c.stage === "finished" && (
-            <Grading q={q} attempt={c.attempt} rubric={c.written_rubric ?? historicalRubric} run={run} />
-          )}
-        </details>
-      ))}
-      <details className="panel">
-        <summary>Activity log ({detail.events.length})</summary>
-        {detail.events.map((e: Row, i: number) => (
-          <div key={i}>
-            {new Date(e.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} · {e.kind}
-          </div>
-        ))}
-      </details>
+      </section>
+      <section hidden={tab !== "Activity"}>
+        {facts({"Tab switches":c.tab,"Focus losses":c.blur,"Fullscreen exits":c.fullscreen,"Camera interruptions":c.camera})}
+        <h3>Activity log · {detail.events.length}</h3>
+        {!detail.events.length && <p>No activity recorded.</p>}
+        {detail.events.map((event:Row,i:number) => <div className="overview-line" key={i}><span>{event.kind}</span><span>{time(event.at)} IST</span></div>)}
+      </section>
+      {sections.slice(0,c.qualified ? 2 : 1).map(label => {
+        const written = label === "Written answers";
+        const questions = detail.questions.filter((q:Row) => q.data.kind === (written ? "written" : "mcq"));
+        return <section key={label} hidden={tab !== label}>
+          <p className="review-count">{questions.length} questions {written && " · " + (c.total_written_words ?? 0) + " words in total"}</p>
+          {questions.map((q:Row,i:number) => {
+            const correct = q.answer === q.data.correct;
+            const result = !q.answer ? "Unanswered" : correct ? "Correct" : "Incorrect";
+            return <details key={q.qid} className="review-question" open={i===0}>
+              <summary><span>{i+1}. {q.data.title}</span><small>{written ? (q.word_count ?? 0) + " words" : result + " · " + (correct ? c.mcq_marks : 0) + " / " + c.mcq_marks}</small></summary>
+              <div className="review-body">
+                <p className="review-prompt">{q.data.prompt}</p>
+                <h3>Candidate response</h3>
+                {q.document ? <FormattedResponse document={q.document} sketch={q.sketch}/> :
+                  <p className="review-answer">{q.data.options?.[q.answer] || q.answer || "Unanswered"}</p>}
+                {!written && <><h3>Correct answer</h3><p>{q.data.options[q.data.correct]}</p></>}
+                {q.data.guidance && <><h3>{written ? "Expected response" : "Explanation"}</h3><p>{q.data.guidance}</p></>}
+                {written && c.stage === "finished" && <div className="review-grade"><Grading q={q} attempt={c.attempt} rubric={c.written_rubric ?? historicalRubric} run={run}/></div>}
+              </div>
+            </details>
+          })}
+        </section>
+      })}
     </div>
   );
 }
@@ -393,7 +407,8 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
   useEffect(() => {
     if (section) {
       setTab(section === "Assessment Management" ? "Assessments" : "Candidates");
-      setFilter(section === "Shortlisted Candidates" ? "Shortlisted" : "");
+      setFilter(section === "Shortlisted Candidates" ? "Shortlisted" :
+        section === "Selected for Stage 2" ? "" : "Attempted");
       setDetail(null);
     }
     if (invitation) api("/admin/candidate/"+invitation).then(setDetail).catch(e=>setMsg(e.message));
@@ -472,14 +487,14 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
       </main>
     );
   const stage2Only = section === "Selected for Stage 2";
-  const base = stage2Only ? rows.filter((r) => r.qualified === true) : rows;
+  const base = stage2Only ? rows.filter((r) => r.attempt && r.qualified === true) : rows;
   const visible = base.filter(
     (r) =>
       (r.name + " " + r.email + " " + (r.college || ""))
         .toLowerCase()
         .includes(search.toLowerCase()) &&
       (!filter ||
-        (filter === "Selected for Stage 2"
+        (filter === "Attempted" ? !!r.attempt : filter === "Selected for Stage 2"
           ? r.qualified === true
           : [r.stage, r.review, r.invitation_status].includes(filter))),
   );
@@ -576,7 +591,15 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
                   >
+                    {stage2Only ? <>
+                      <option value="">All Stage 1 qualifiers</option>
+                      <option value="transition">Waiting for Stage 2</option>
+                      <option value="written">Written in progress</option>
+                      <option value="finished">Written completed</option>
+                      {decisions.map(d => <option key={d}>{d}</option>)}
+                    </> : <>
                     <option value="">All candidates</option>
+                    <option>Attempted</option>
                     {[
                       "Selected for Stage 2",
                       "Invited",
@@ -592,6 +615,7 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
                     ].map((x) => (
                       <option key={x}>{x}</option>
                     ))}
+                    </>}
                   </select>
                 </label>
               </div>
@@ -601,9 +625,9 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
                     className="secondary"
                     key={f}
                     onClick={() =>
-                      download(
-                        "/admin/export/" + f,
-                        "assessment-results." + f,
+                      (stage2Only
+                        ? exportQualifiers(visible, f)
+                        : download("/admin/export/" + f, "assessment-results." + f)
                       ).catch((e) => setMsg(e.message))
                     }
                   >
@@ -649,7 +673,7 @@ export function Admin({section, invitation}: {section?: string; invitation?:stri
                   <p>
                     {!rows.length
                       ? "No invitations have been generated yet."
-                      : stage2Only
+                      : stage2Only && !base.length
                         ? "No candidates have qualified for Stage 2 yet."
                         : "No matching candidates."}
                   </p>

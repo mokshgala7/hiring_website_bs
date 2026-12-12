@@ -13,7 +13,8 @@
     "@tiptap/starter-kit": "^3.35.2",
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "write-excel-file": "^4.1.13"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
